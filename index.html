@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Toko Sederhana - Demo</title>
+  <style>
+    /* Gaya sederhana supaya rapi di layar */
+    :root { font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; }
+    body { margin:0; padding:16px; background:#f6f7fb; color:#222; }
+    .wrap { max-width:1100px; margin:0 auto; display:grid; gap:16px; grid-template-columns: 1fr 360px; }
+    header { grid-column:1/-1; display:flex; align-items:center; justify-content:space-between; gap:12px; }
+    h1 { margin:0; font-size:20px; }
+    .card { background:white; padding:12px; border-radius:8px; box-shadow: 0 1px 3px rgba(20,20,40,0.05); }
+    /* admin form */
+    .form-row { display:flex; gap:8px; margin-bottom:8px; }
+    input[type="text"], input[type="number"], input[type="file"] { width:100%; padding:8px; border:1px solid #ddd; border-radius:6px; }
+    button { padding:8px 10px; border-radius:8px; border:0; cursor:pointer; }
+    button.primary { background:#2563eb; color:white; }
+    button.danger { background:#ef4444; color:white; }
+    /* product grid */
+    #products { display:grid; gap:12px; grid-template-columns: repeat(auto-fill, minmax(220px,1fr)); }
+    .product { display:flex; flex-direction:column; gap:8px; }
+    .product img { width:100%; height:150px; object-fit:cover; border-radius:6px; background:#eee; }
+    .product .meta { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+    .small { font-size:13px; color:#666; }
+    .stock { font-weight:700; color:#0f172a; }
+    .cart-list { display:flex; flex-direction:column; gap:8px; max-height:420px; overflow:auto; }
+    .cart-item { display:flex; gap:8px; align-items:center; }
+    .cart-item img { width:56px; height:44px; object-fit:cover; border-radius:6px; background:#eee; }
+    .flex { display:flex; gap:8px; align-items:center; }
+    .muted { color:#666; font-size:13px; }
+    footer { grid-column:1/-1; text-align:center; font-size:13px; color:#666; margin-top:8px; }
+    @media (max-width:900px) { .wrap { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Toko Sederhana (Demo)</h1>
+        <div class="small">Produk: foto • harga • quantity — coba tambahkan produk lewat form di kiri</div>
+      </div>
+      <div class="small muted">Mudah & offline — simpan di browser</div>
+    </header>
+
+    <!-- LEFT: Admin + Produk -->
+    <div>
+      <div class="card" id="adminCard">
+        <h3>Tambah Produk</h3>
+        <div class="small muted">Isi nama, harga (angka), stok, dan pilih file foto</div>
+        <div style="height:8px"></div>
+        <div class="form-row">
+          <input id="pName" type="text" placeholder="Nama produk (contoh: Kaos Putih)" />
+        </div>
+        <div class="form-row">
+          <input id="pPrice" type="number" placeholder="Harga (angka, contoh: 100000)" />
+          <input id="pStock" type="number" placeholder="Stok (contoh: 10)" />
+        </div>
+        <div class="form-row">
+          <input id="pImage" type="file" accept="image/*" />
+        </div>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <img id="preview" src="" alt="" style="width:90px;height:60px;object-fit:cover;border-radius:6px;display:none;border:1px solid #ddd" />
+          <div style="flex:1">
+            <button id="addBtn" class="primary">Tambah Produk</button>
+            <button id="clearAll" class="danger" style="margin-left:8px">Hapus Semua Produk</button>
+            <div class="small muted" style="margin-top:6px">Foto disimpan di browser. Jangan gunakan file sangat besar agar tidak penuh.</div>
+          </div>
+        </div>
+      </div>
+
+      <div style="height:12px"></div>
+
+      <div class="card">
+        <h3>Daftar Produk</h3>
+        <div id="products" aria-live="polite"></div>
+        <div id="emptyHint" class="small muted" style="display:none; margin-top:8px">Belum ada produk. Tambahkan di atas.</div>
+      </div>
+    </div>
+
+    <!-- RIGHT: Keranjang -->
+    <aside>
+      <div class="card">
+        <h3>Keranjang</h3>
+        <div id="cartList" class="cart-list"></div>
+        <div style="height:8px"></div>
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <div class="muted">Total:</div>
+          <div id="total" style="font-weight:700">Rp0</div>
+        </div>
+        <div style="height:8px"></div>
+        <div style="display:flex; gap:8px;">
+          <button id="checkoutBtn" class="primary">Checkout</button>
+          <button id="clearCart" class="">Kosongkan Keranjang</button>
+        </div>
+      </div>
+    </aside>
+
+    <footer>
+      Tutorial: Simpan file sebagai <strong>index.html</strong> lalu buka di browser. Butuh hosting atau pembayaran? Nanti kita atur.
+    </footer>
+  </div>
+
+  <script>
+    // SIMPLE SHOP: products & cart disimpan di localStorage
+    const LS_PRODUCTS = 'myshop_products_v1';
+    const LS_CART = 'myshop_cart_v1';
+    let products = [];
+    let cart = [];
+
+    // Helpers
+    function saveProducts(){ localStorage.setItem(LS_PRODUCTS, JSON.stringify(products)); }
+    function loadProducts(){ const raw = localStorage.getItem(LS_PRODUCTS); products = raw ? JSON.parse(raw) : []; }
+    function saveCart(){ localStorage.setItem(LS_CART, JSON.stringify(cart)); }
+    function loadCart(){ const raw = localStorage.getItem(LS_CART); cart = raw ? JSON.parse(raw) : []; }
+    function formatRupiah(n){ return new Intl.NumberFormat('id-ID', { style:'currency', currency:'IDR' }).format(n || 0); }
+
+    // Render produk
+    function renderProducts(){
+      const cont = document.getElementById('products');
+      cont.innerHTML = '';
+      if(products.length === 0){
+        document.getElementById('emptyHint').style.display = 'block';
+        return;
+      } else document.getElementById('emptyHint').style.display = 'none';
+
+      products.forEach(p=>{
+        const prod = document.createElement('div');
+        prod.className = 'product card';
+        prod.innerHTML = `
+          <img src="${p.image || ''}" alt="${escapeHtml(p.name)}" onerror="this.style.display='none'"/>
+          <div class="meta">
+            <div>
+              <div style="font-weight:700">${escapeHtml(p.name)}</div>
+              <div class="small muted">${formatRupiah(p.price)}</div>
+            </div>
+            <div style="text-align:right">
+              <div class="stock">Stok: ${p.stock}</div>
+              <div class="small muted">ID: ${p.id}</div>
+            </div>
+          </div>
+          <div style="display:flex; gap:8px; align-items:center;">
+            <input id="qty-${p.id}" type="number" min="1" max="${Math.max(1,p.stock)}" value="${p.stock>0?1:0}" style="width:74px;padding:6px;border:1px solid #ddd;border-radius:6px"/>
+            <button onclick="addToCart('${p.id}')" ${p.stock<=0? 'disabled' : ''} class="primary">Masukkan Keranjang</button>
+            <button onclick="deleteProduct('${p.id}')" class="danger">Hapus</button>
+          </div>
+        `;
+        cont.appendChild(prod);
+      });
+    }
+
+    // Render keranjang
+    function renderCart(){
+      const cont = document.getElementById('cartList');
+      cont.innerHTML = '';
+      if(cart.length === 0){ cont.innerHTML = '<div class="small muted">Keranjang kosong</div>'; document.getElementById('total').innerText = formatRupiah(0); return; }
+      let total = 0;
+      cart.forEach(item=>{
+        const p = products.find(x => x.id === item.id);
+        const name = p ? p.name : '(produk dihapus)';
+        const price = p ? p.price : (item.price || 0);
+        const subtotal = price * item.qty;
+        total += subtotal;
+        const div = document.createElement('div');
+        div.className = 'cart-item card';
+        div.innerHTML = `
+          <img src="${p ? (p.image || '') : ''}" alt="${escapeHtml(name)}" onerror="this.style.display='none'"/>
+          <div style="flex:1">
+            <div style="font-weight:700">${escapeHtml(name)}</div>
+            <div class="small muted">${formatRupiah(price)} • Subtotal: ${formatRupiah(subtotal)}</div>
+            <div style="height:6px"></div>
+            <div style="display:flex; gap:8px; align-items:center;">
+              <button onclick="changeQty('${item.id}', ${Math.max(1,item.qty-1)})">-</button>
+              <input id="cart-qty-${item.id}" type="number" min="1" value="${item.qty}" style="width:60px;padding:6px;border:1px solid #ddd;border-radius:6px"/>
+              <button onclick="changeQtyFromInput('${item.id}')">Set</button>
+              <button onclick="removeFromCart('${item.id}')" class="danger">Hapus</button>
+            </div>
+          </div>
+        `;
+        cont.appendChild(div);
+      });
+      document.getElementById('total').innerText = formatRupiah(total);
+    }
+
+    // Utility to escape simple HTML in text fields (prevent breaking markup)
+    function escapeHtml(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+    // Add to cart (reads qty from input qty-<id>)
+    function addToCart(id){
+      const qtyInput = document.getElementById('qty-'+id);
+      const qty = Math.max(1, parseInt(qtyInput.value || 1));
+      const p = products.find(x => x.id === id);
+      if(!p){ alert('Produk tidak ditemukan.'); return; }
+      if(qty > p.stock){ alert('Stok tidak cukup.'); return; }
+      // kurangi stok
+      p.stock = p.stock - qty;
+      // tambahkan ke cart (atau tambah qty jika sudah ada)
+      const existing = cart.find(c => c.id === id);
+      if(existing) existing.qty += qty;
+      else cart.push({ id: id, qty: qty });
+      saveProducts(); saveCart(); renderAll();
+    }
+
+    // Change qty in cart (use +/- buttons)
+    function changeQty(id, newQty){
+      if(newQty < 1) return;
+      const item = cart.find(c => c.id === id);
+      if(!item) return;
+      const p = products.find(x => x.id === id);
+      // jika produk ada di daftar produk, kita perlu menyesuaikan stok
+      if(p){
+        const delta = newQty - item.qty; // positive => tambah ke cart (but must reduce stok)
+        if(delta > 0){
+          if(p.stock < delta){ alert('Stok tidak cukup untuk menambah jumlah.'); return; }
+          p.stock -= delta;
+        } else if(delta < 0){
+          p.stock += (-delta);
+        }
+      }
+      item.qty = newQty;
+      saveProducts(); saveCart(); renderAll();
+    }
+
+    // Set qty by input field value
+    function changeQtyFromInput(id){
+      const el = document.getElementById('cart-qty-'+id);
+      const v = Math.max(1, parseInt(el.value || 1));
+      changeQty(id, v);
+    }
+
+    // remove and return stock
+    function removeFromCart(id){
+      const idx = cart.findIndex(c => c.id === id);
+      if(idx === -1) return;
+      const item = cart[idx];
+      const p = products.find(x => x.id === id);
+      if(p) p.stock += item.qty; // kembalikan stok
+      cart.splice(idx,1);
+      saveProducts(); saveCart(); renderAll();
+    }
+
+    // Checkout (sederhana: hapus cart)
+    function checkout(){
+      if(cart.length === 0){ alert('Keranjang kosong.'); return; }
+      // hitung total
+      let total = 0;
+      cart.forEach(item=>{
+        const p = products.find(x => x.id === item.id);
+        const price = p ? p.price : (item.price || 0);
+        total += price * item.qty;
+      });
+      if(!confirm('Total ' + formatRupiah(total) + '. Lanjut checkout?')) return;
+      // Untuk demo: kita anggap transaksi berhasil -> kosongkan cart (stok sudah dikurangi)
+      cart = [];
+      saveCart(); saveProducts(); renderAll();
+      alert('Checkout berhasil. Terima kasih!');
+    }
+
+    // Delete a product completely (kembalikan stok di cart jika ada)
+    function deleteProduct(id){
+      // jika ada di cart, hapus dari cart juga (dan tidak perlu mengembalikan stok karena stok berasal dari product)
+      cart = cart.filter(c => c.id !== id);
+      products = products.filter(p => p.id !== id);
+      saveProducts(); saveCart(); renderAll();
+    }
+
+    // Clear all
+    function clearAllProducts(){
+      if(!confirm('Hapus semua produk? (tidak bisa dibatalkan)')) return;
+      products = [];
+      cart = [];
+      saveProducts(); saveCart(); renderAll();
+    }
+
+    function clearCart(){
+      if(!confirm('Kosongkan keranjang?')) return;
+      // kembalikan stok
+      cart.forEach(item=>{
+        const p = products.find(x => x.id === item.id);
+        if(p) p.stock += item.qty;
+      });
+      cart = [];
+      saveProducts(); saveCart(); renderAll();
+    }
+
+    // Init
+    function renderAll(){ renderProducts(); renderCart(); }
+
+    // --- Admin form handling ---
+    const pImageInput = document.getElementById('pImage');
+    let currentImageData = null;
+    pImageInput.addEventListener('change', function(e){
+      const f = e.target.files && e.target.files[0];
+      if(!f){ currentImageData = null; document.getElementById('preview').style.display='none'; return; }
+      const reader = new FileReader();
+      reader.onload = function(ev){
+        currentImageData = ev.target.result; // data URL
+        const img = document.getElementById('preview');
+        img.src = currentImageData; img.style.display = 'block';
+      };
+      reader.readAsDataURL(f);
+    });
+
+    document.getElementById('addBtn').addEventListener('click', function(){
+      const name = document.getElementById('pName').value.trim();
+      const price = Number(document.getElementById('pPrice').value || 0);
+      let stock = parseInt(document.getElementById('pStock').value || 0);
+      if(!name){ alert('Isi nama produk.'); return; }
+      if(!(price > 0)){ alert('Isi harga valid (>0).'); return; }
+      if(!(stock >= 0)){ stock = 0; }
+      // generate id sederhana
+      const id = 'p'+Date.now();
+      products.push({ id: id, name: name, price: price, stock: stock, image: currentImageData || '' });
+      // reset form
+      document.getElementById('pName').value=''; document.getElementById('pPrice').value=''; document.getElementById('pStock').value='';
+      document.getElementById('pImage').value='';
+      document.getElementById('preview').style.display='none';
+      currentImageData = null;
+      saveProducts(); renderAll();
+    });
+
+    document.getElementById('clearAll').addEventListener('click', clearAllProducts);
+    document.getElementById('checkoutBtn').addEventListener('click', checkout);
+    document.getElementById('clearCart').addEventListener('click', clearCart);
+
+    // start
+    loadProducts(); loadCart(); renderAll();
+  </script>
+</body>
+</html>
